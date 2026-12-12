@@ -21,7 +21,7 @@ Use Python 3.11 or later. Point `--elf` at the decoded game executable and `--mo
 python windows/recompile_guest.py --relinker build-relinker/core/relinker/relinker.exe --elf D:/Saros-input/Saros.elf --modules D:/Saros-input --output D:/Saros-Windows
 ```
 
-The script recognizes the measured title by its hash, sets its two back-buffer dimensions to 2560 × 1440 in a temporary copy and runs the Intel-compatible Windows conversion with frame red zones. A successful build prints `Verified 41 Windows images`. The executable is `Saros.exe` and the modules are under `app0/prx` and `app0/sce_module`. [Output hashes](guest-files.json)
+The script recognizes the measured title by its hash, sets its two back-buffer dimensions to 2560 × 1440 in a temporary copy and runs the Intel-compatible Windows conversion with frame red zones. It also repairs redundant-prefix `FS:[0]` loads missed by relinker's reachability scan using the image's existing Windows TLS block. A successful reference build prints `Verified 41 Windows images`. The executable is `Saros.exe` and the modules are under `app0/prx` and `app0/sce_module`. [Output hashes](guest-files.json)
 
 ## Build the renderer
 

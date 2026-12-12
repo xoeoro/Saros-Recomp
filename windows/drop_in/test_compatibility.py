@@ -16,6 +16,65 @@ from drop_in import ingame_menu, controls_dialog, pc_display, pc_settings, play,
 import recompile_guest as guest
 
 
+class UnreachableTlsFallback(unittest.TestCase):
+    def test_patches_redundant_prefix_fs_self_loads(self):
+        image = bytearray(0xC00)
+        pe = 0x80
+        optional = pe + 24
+        section_table = optional + 0xF0
+        image[:2] = b"MZ"
+        struct.pack_into("<I", image, 0x3C, pe)
+        image[pe:pe + 4] = b"PE\0\0"
+        struct.pack_into("<H", image, pe + 6, 3)
+        struct.pack_into("<H", image, pe + 20, 0xF0)
+        struct.pack_into("<H", image, optional, 0x20B)
+        struct.pack_into("<Q", image, optional + 24, 0x400000)
+        struct.pack_into("<I", image, optional + 56, 0x4000)
+
+        def section(index, name, virtual_size, rva, raw_size, raw_offset, characteristics):
+            header = section_table + index * 40
+            image[header:header + 8] = name.encode("ascii").ljust(8, b"\0")
+            struct.pack_into("<IIII", image, header + 8, virtual_size, rva, raw_size, raw_offset)
+            struct.pack_into("<I", image, header + 36, characteristics)
+
+        section(0, ".elf0", 0x200, 0x1000, 0x200, 0x400, 0x60000020)
+        section(1, ".gtls", 0x100, 0x2000, 0x200, 0x600, 0xC0000040)
+        section(2, ".gtcode", 0x200, 0x3000, 0x400, 0x800, 0x60000020)
+        struct.pack_into("<Q", image, 0x610, 0x400000 + 0x2028)
+        pointer_load = guest.TLS_THREAD_POINTER_LOAD + struct.pack("<I", 0x180)
+        image[0x800:0x800 + len(pointer_load)] = pointer_load
+        access = b"\x66\x66\x66" + guest.TLS_SELF_LOAD
+        sites = (0x1010, 0x1030)
+        for rva in sites:
+            offset = 0x400 + rva - 0x1000
+            image[offset:offset + len(access)] = access
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "Saros.exe"
+            path.write_bytes(image)
+            self.assertEqual(guest.patch_unreachable_tls_self_loads(path), 2)
+            patched = path.read_bytes()
+            self.assertEqual(guest.patch_unreachable_tls_self_loads(path), 0)
+
+        for index, rva in enumerate(sites):
+            site_offset = 0x400 + rva - 0x1000
+            site = patched[site_offset:site_offset + len(access)]
+            self.assertEqual(site[0], 0xE9)
+            self.assertEqual(site[5:], b"\x90" * (len(access) - 5))
+            stub_rva = 0x3200 + index * guest.TLS_SELF_LOAD_STUB_SIZE
+            self.assertEqual(rva + 5 + struct.unpack_from("<i", site, 1)[0], stub_rva)
+            stub_offset = 0xA00 + index * guest.TLS_SELF_LOAD_STUB_SIZE
+            stub = patched[stub_offset:stub_offset + guest.TLS_SELF_LOAD_STUB_SIZE]
+            self.assertEqual(stub[:8], bytes.fromhex("488d642480518b0d"))
+            self.assertEqual(stub[28:32], struct.pack("<I", 0x180))
+            self.assertEqual(stub[41], 0xE9)
+            tls_index_rva = stub_rva + 12 + struct.unpack_from("<i", stub, 8)[0]
+            self.assertEqual(tls_index_rva, 0x2028)
+            continuation = stub_rva + len(stub) + struct.unpack_from("<i", stub, 42)[0]
+            self.assertEqual(continuation, rva + len(access))
+        self.assertEqual(struct.unpack_from("<I", patched, section_table + 2 * 40 + 8)[0], 0x200 + 2 * guest.TLS_SELF_LOAD_STUB_SIZE)
+
+
 class LauncherCompatibility(unittest.TestCase):
     def test_window_can_appear_after_shader_warmup(self):
         from experiments.interpolation import windowed_client
@@ -372,7 +431,6 @@ with mounted_archive(*map(Path, sys.argv[2:])):
             self.assertTrue((app / pak).samefile(game / pak))
             self.assertEqual(json.loads((app / play.PROJECT).read_bytes()), {"FileVersion": 3})
             self.assertFalse((game / play.PROJECT).exists())
-            self.assertTrue((app / play.MOVIES).is_dir())
             self.assertIn("-ResX=1280 -ResY=720", (app / play.COMMAND_LINE).read_text())
             (game / play.PROJECT).write_text('{"FileVersion": 3, "Description": "original"}')
             (game / play.COMMAND_LINE).write_text("-ResX=740 -ResY=480 -Sound")

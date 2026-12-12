@@ -41,7 +41,6 @@ PROJECT = Path("guest/Guest.uproject")
 COMMAND_LINE = Path("uecommandline.txt")
 ROOT_FILES = ("eboot.bin", "contentids.json", "package.manifest", PROJECT, COMMAND_LINE)
 LINKABLE_CONTENT = {".pak", ".ucas", ".utoc", ".sig", ".mp4"}
-MOVIES = Path("guest/content/movies")
 WORKSPACE_ALLOWED_INITIAL = {".saros-launch.lock", "display.ini", "settings.ini", "cache", "last-game.log"}
 
 
@@ -329,7 +328,6 @@ def stage_assets(game, app, in_place, low, size=None):
     extra = [x for x in ("-Sound", "-NoThreadTimeout", "-NoSplash", "-NoMovie", f"-ResX={width}", f"-ResY={height}")
              if x.lower() not in text.lower().split()]
     write_changed(app / COMMAND_LINE, (" ".join([text, *extra]).strip() + "\n").encode())
-    (app / MOVIES).mkdir(parents=True, exist_ok=True)
     for rel in assets(game):
         source = game / rel
         target = app / rel
